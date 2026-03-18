@@ -1,0 +1,29 @@
+mission:
+  name: orbital_inspection_demo
+  duration_s: 3600.0
+  dt_s: 0.01
+
+swarm:
+  num_drones: 5
+  formation:
+    kp: 0.5
+    kd: 0.3
+    topology: ring  # ring, star, mesh
+  fault_timeout_s: 2.0
+
+docking:
+  approach_corridor_m: 0.5
+  max_closure_rate_m_s: 0.1
+
+ekf:
+  state_dim: 13
+  process_noise_scale: 1.0e-4
+  measurement_noise_scale: 1.0e-2
+
+monte_carlo:
+  num_runs: 100
+  dispersions:
+    position_sigma_m: 1.0
+    velocity_sigma_m_s: 0.01
+    xenon_mass_sigma_frac: 0.05
+    comms_dropout_prob: 0.1

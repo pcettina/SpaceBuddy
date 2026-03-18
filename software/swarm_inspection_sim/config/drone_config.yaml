@@ -1,0 +1,26 @@
+drone:
+  mass_kg: 25.0
+  dry_mass_kg: 20.0
+  inertia_kg_m2: [2.0, 2.0, 1.5]  # Ixx, Iyy, Izz (diagonal)
+  num_thrusters: 12
+  thruster_max_force_N: 0.5
+
+propulsion:
+  type: rf_ion
+  isp_nominal_s: 2150
+  thrust_max_N: 1.1e-3
+  warmup_tau_s: 30.0
+  propellant_mass_kg: 0.5
+  propellant_type: xenon
+  max_power_W: 12.0
+  min_throttle: 0.1
+
+lidar:
+  angular_res_deg: 0.1
+  fov_deg: 120.0
+  max_range_m: 100.0
+  noise:
+    sigma_range_m: 0.02
+    dropout_prob: 0.02
+    multipath_prob: 0.005
+    motion_blur_threshold_rad_s: 0.5
