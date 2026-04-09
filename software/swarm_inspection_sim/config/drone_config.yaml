@@ -4,6 +4,44 @@ drone:
   inertia_kg_m2: [2.0, 2.0, 1.5]  # Ixx, Iyy, Izz (diagonal)
   num_thrusters: 12
   thruster_max_force_N: 0.5
+  bus_radius_m: 0.15               # 300 mm diameter cylindrical bus
+  bus_height_m: 0.12               # 120 mm tall
+
+# Closed-loop controller gains. Single source of truth for both the Python
+# simulation (via CenteringPolicy) and the firmware running on the physical
+# XIAO ESP32-S3 model (via exported C++ header).
+control:
+  pos_kp: 1.5
+  att_kp: 6.0
+  force_max_N: 8.0
+  torque_max_Nm: 1.0
+  safety_radius_m: 1.5             # inter-drone collision avoidance threshold
+  k_rep: 20.0                      # repulsion stiffness
+  damping_ratio: 0.9               # fraction of critical damping on PD loops
+
+# Fixed-cant dual-ring thruster layout (matches ThrusterLayout defaults).
+# Used by both the simulation B matrix and the Fusion 360 placement export.
+thruster_layout:
+  n_per_ring: 6
+  cant_elevation_deg: 25.0
+  cant_tangential_deg: 20.0
+  upper_ring_offset_deg: 0.0
+  lower_ring_offset_deg: 30.0
+
+# Physical working-model parameters. Drives the XIAO firmware exports and
+# the scaled Fusion 360 model for the 3D-printed demonstrator.
+hardware_model:
+  scale: 0.5                       # 1:2 scale (150 mm bus OD)
+  mcu: "XIAO_ESP32S3"
+  imu: "BNO055"
+  # Gimbal servo mapping: each gimbaled thruster uses two micro servos
+  # (pitch + yaw). The mapping ties each (thruster_id, axis) to a physical
+  # GPIO pin and the servo microsecond limits.
+  servo_pulse_us_min: 500
+  servo_pulse_us_mid: 1500
+  servo_pulse_us_max: 2500
+  servo_deg_per_axis: 90           # mechanical travel per servo
+  control_loop_hz: 50              # firmware closed loop update rate
 
 propulsion:
   type: rf_ion
@@ -15,6 +53,98 @@ propulsion:
   max_power_W: 12.0
   min_throttle: 0.1
 
+# Chemical / cold-gas thruster configuration examples.
+# Load whichever block is relevant into ChemicalThrusterModel(config).
+chemical_thrusters:
+
+  # N2 cold-gas attitude thrusters (12× small nozzles around the bus)
+  # Simple, no combustion, safe on-orbit — low Isp but high reliability.
+  cold_gas_n2:
+    thruster_type: cold_gas
+    fuel: N2
+    chamber_pressure_bar: 100.0
+    expansion_ratio: 50.0
+    ambient_pressure_bar: 0.0          # vacuum
+    cold_gas_temperature_K: 293.15
+    propellant_mass_kg: 0.2            # per drone
+
+  # Helium cold-gas (higher Isp than N2, lighter tankage)
+  cold_gas_he:
+    thruster_type: cold_gas
+    fuel: He
+    chamber_pressure_bar: 150.0
+    expansion_ratio: 80.0
+    ambient_pressure_bar: 0.0
+    cold_gas_temperature_K: 293.15
+    propellant_mass_kg: 0.1
+
+  # Hydrazine monopropellant (catalytic decomposition over Shell-405)
+  # Isp_vac ~220 s — good balance of simplicity and delta-V.
+  monoprop_n2h4:
+    thruster_type: monopropellant
+    fuel: N2H4
+    chamber_pressure_bar: 22.0
+    expansion_ratio: 100.0
+    ambient_pressure_bar: 0.0
+    propellant_mass_kg: 0.5
+    isp_fallback_s: 220.0              # used if rocketcea absent
+
+  # MMH / N2O4 bipropellant (highest Isp option for main delta-V burns)
+  # Isp_vac ~320 s at O/F = 1.65.
+  biprop_mmh_n2o4:
+    thruster_type: bipropellant
+    fuel: MMH
+    oxidizer: N2O4
+    mixture_ratio: 1.65
+    chamber_pressure_bar: 8.0
+    expansion_ratio: 100.0
+    ambient_pressure_bar: 0.0
+    propellant_mass_kg: 1.0
+    isp_fallback_s: 315.0              # used if rocketcea absent
+
+# Gimbaled thruster configuration (alternative to fixed-cant layout).
+# See docs/design_studies/gimbal_thruster_alternative_study.md
+gimbal_thrusters:
+  enabled: false                    # Set true to activate gimbaled mode
+  layout: tetrahedral               # tetrahedral | pyramidal
+  num_gimbaled: 4                   # Number of gimbaled thrusters
+  num_fixed: 8                      # Number of fixed thrusters (hybrid mode)
+  gimbal_range_deg: 18.0            # Max deflection per axis (+/-)
+  gimbal_slew_rate_deg_s: 10.0      # Max angular velocity per axis
+  gimbal_time_constant_s: 0.1       # First-order response time constant
+  actuator_type: piezoelectric      # piezoelectric | stepper_harmonic
+  pointing_accuracy_deg: 0.05       # 3-sigma pointing accuracy
+  gimbal_mass_per_unit_kg: 0.35     # Mass of each gimbal mechanism
+  bellows_mass_per_unit_kg: 0.06    # Mass of each flex feed line assembly
+  gimbal_power_slew_W: 2.0          # Power per axis while slewing
+  gimbal_power_hold_W: 0.0          # Power per axis while holding (piezo: 0)
+  allocator_fast_hz: 100            # Thrust magnitude update rate
+  allocator_slow_hz: 5              # Gimbal angle optimization rate
+
+  # Tetrahedral placement on 300mm x 120mm cylinder
+  # Positions: [azimuth_deg, z_sign (+1=upper, -1=lower)]
+  tetrahedral_positions:
+    - {azimuth_deg: 0,   z_sign: 1,  label: "G0_000_upper"}
+    - {azimuth_deg: 120, z_sign: 1,  label: "G1_120_upper"}
+    - {azimuth_deg: 240, z_sign: -1, label: "G2_240_lower"}
+    - {azimuth_deg: 0,   z_sign: -1, label: "G3_000_lower"}
+
+  # Nominal cant angles (at gimbal zero) — same convention as fixed layout
+  nominal_cant_elevation_deg: 30.0
+  nominal_cant_tangential_deg: 0.0  # No tangential cant needed; gimbal provides yaw authority
+
+nozzle_geometry:
+  bell_fraction: 0.80
+  convergent_half_angle_deg: 30.0
+  chamber_radius_factor: 3.0
+  chamber_length_factor: 2.0
+  upstream_arc_factor: 1.5          # Rao standard upstream arc / R_t
+  downstream_arc_factor: 0.382      # Rao standard downstream arc / R_t
+  n_points_convergent: 50
+  n_points_throat: 40
+  n_points_bell: 100
+  dxf_units: mm                     # mm for Fusion 360 import
+
 lidar:
   angular_res_deg: 0.1
   fov_deg: 120.0
@@ -24,3 +154,75 @@ lidar:
     dropout_prob: 0.02
     multipath_prob: 0.005
     motion_blur_threshold_rad_s: 0.5
+
+sensor_suite:
+  # Primary visual systems for real-time streaming
+  stereo_cameras:
+    count: 2                        # stereo pair per drone
+    resolution_px: [1920, 1080]
+    fps: 30
+    fov_deg: 90
+    baseline_mm: 100                # stereo baseline for depth estimation
+    data_rate_mbps: 12.0            # per camera, H.265 compressed
+    mass_g: 45                      # per camera
+    power_W: 2.5                    # per camera
+
+  ir_thermal:
+    count: 1
+    resolution_px: [640, 480]
+    fps: 15
+    fov_deg: 60
+    spectral_range_um: [7.5, 13.5]  # LWIR
+    netd_mK: 50                     # noise-equivalent temperature difference
+    data_rate_mbps: 2.0
+    mass_g: 85
+    power_W: 1.5
+
+  wide_angle_camera:
+    count: 1
+    resolution_px: [1280, 960]
+    fps: 30
+    fov_deg: 185                    # fisheye, situational awareness
+    data_rate_mbps: 6.0
+    mass_g: 25
+    power_W: 1.5
+
+  structured_light:
+    count: 1
+    resolution_px: [1280, 1024]
+    range_m: [0.1, 2.0]            # close-range docking interface profiling
+    accuracy_mm: 0.1
+    data_rate_mbps: 3.0
+    mass_g: 120
+    power_W: 5.0
+
+  radar_altimeter:
+    count: 1
+    range_m: [0.5, 500.0]          # works through dust and plumes
+    accuracy_m: 0.1
+    update_rate_hz: 10
+    mass_g: 150
+    power_W: 3.0
+
+  laser_rangefinder:
+    count: 1
+    range_m: [0.1, 100.0]
+    accuracy_mm: 1.0
+    update_rate_hz: 100
+    mass_g: 40
+    power_W: 1.0
+
+  # Data link for real-time streaming
+  data_link:
+    type: S-band
+    max_bandwidth_mbps: 50.0        # per drone
+    range_km: 5.0
+    power_W: 8.0
+    mass_g: 200
+    latency_ms: 10                  # one-way
+
+  # Aggregate per-drone sensor budget
+  sensor_totals:
+    total_mass_g: 835               # sum of all sensors + data link
+    total_power_W: 27.0             # sum of all sensor power draws
+    total_data_rate_mbps: 35.0      # aggregate data rate per drone
