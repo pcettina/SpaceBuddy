@@ -30,8 +30,8 @@ Run directly
 
 Plots go to  software/swarm_inspection_sim/out/control_demos/  by default.
 
-Tune the feel: try bumping pos_kp / att_kp in CenteringPolicy.__init__ to
-make the drones snap harder, or drop kd to watch them overshoot.
+Mass, inertia, gains and limits come from config/drone_config.yaml. Tune the
+feel there: try bumping pos_kp / att_kp to make the drones snap harder, or drop kd to watch them overshoot.
 """
 
 import argparse
@@ -55,12 +55,15 @@ from swarm_inspection_sim.gnc.control.thrust_allocation import (
     apply_allocation,
 )
 from swarm_inspection_sim.gnc.guidance.target_centering import look_at_quaternion
+from swarm_inspection_sim.integration.hardware_export import load_unified_config
 from swarm_inspection_sim.integration.sim_logging.state_logger import StateLogger
+from swarm_inspection_sim.integration.vehicle import DEFAULT_CONFIG, load_vehicle
 from swarm_inspection_sim.sim.physics.rigid_body_dynamics import RigidBody6DOF
-from swarm_inspection_sim.sim.propulsion.thruster_layout import ThrusterLayout
 from swarm_inspection_sim.swarm.formation.target_orbit import TargetOrbitFormation
 
 logger = logging.getLogger(__name__)
+
+VEHICLE = load_vehicle()
 
 
 # Type aliases ----------------------------------------------------------------
@@ -211,12 +214,12 @@ class CenteringPolicy:
 
     def __init__(
         self,
-        mass: float = 25.0,
-        inertia_diag: tuple[float, float, float] = (2.0, 2.0, 1.5),
-        pos_kp: float = 1.5,
-        att_kp: float = 6.0,
-        force_max: float | None = 8.0,
-        torque_max: float | None = 1.0,
+        mass: float = VEHICLE.mass,
+        inertia_diag: tuple[float, float, float] = VEHICLE.inertia_diag,
+        pos_kp: float = VEHICLE.pos_kp,
+        att_kp: float = VEHICLE.att_kp,
+        force_max: float | None = VEHICLE.force_max,
+        torque_max: float | None = VEHICLE.torque_max,
         safety_radius: float = 1.5,
         k_rep: float = 20.0,
     ) -> None:
@@ -302,7 +305,7 @@ def run_single_drone(
         else np.asarray(initial_pos, dtype=float)
     )
 
-    body = RigidBody6DOF(mass=25.0, inertia_tensor=np.diag([2.0, 2.0, 1.5]))
+    body = VEHICLE.new_body()
     body.state[0:3] = initial_pos
     # Deliberate 90 degree roll about body X so the controller has work to do
     body.state[3:7] = np.array([np.cos(np.pi / 4), np.sin(np.pi / 4), 0.0, 0.0])
@@ -408,7 +411,7 @@ def run_swarm_ring(
     policies: list[CenteringPolicy] = []
     initial_target = resolve_target(target, 0.0)
     for _ in range(n_drones):
-        body = RigidBody6DOF(mass=25.0, inertia_tensor=np.diag([2.0, 2.0, 1.5]))
+        body = VEHICLE.new_body()
         body.state[0:3] = initial_target + rng.normal(scale=6.0, size=3)
         q = rng.normal(size=4)
         q = q / np.linalg.norm(q)
@@ -908,9 +911,9 @@ def main() -> None:
         _maybe_export(result, "collision_stress")
 
     if args.scenario == "allocated" or run_all:
-        logger.info("Scenario E: swarm with thrust allocation (12 thruster dual-ring, 0.5 N each)")
+        logger.info("Scenario E: swarm with thrust allocation (8 fixed + 4 gimbaled thrusters, 0.5 N each)")
         # Build the Arch Angel's actual thruster effectiveness matrix
-        layout = ThrusterLayout().compute()
+        layout = load_unified_config(DEFAULT_CONFIG).build_thruster_layout().compute()
         allocator = ThrustAllocator(B=layout.B, u_max=layout.max_thrust_N)
         result = run_swarm_ring(
             n_drones=args.n_drones,

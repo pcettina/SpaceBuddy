@@ -14,12 +14,12 @@
 #define SB_BUS_HEIGHT_M   0.060000f
 
 // Controller gains (must match Python CenteringPolicy)
-#define SB_POS_KP         1.500000f
-#define SB_POS_KD         11.022704f
-#define SB_ATT_KP         6.000000f
-#define SB_ATT_KD         5.969925f
-#define SB_FORCE_MAX_N    8.000000f
-#define SB_TORQUE_MAX_NM  1.000000f
+#define SB_POS_KP         0.600000f
+#define SB_POS_KD         4.400255f
+#define SB_ATT_KP         0.600000f
+#define SB_ATT_KD         0.425958f
+#define SB_FORCE_MAX_N    1.300000f
+#define SB_TORQUE_MAX_NM  0.090000f
 #define SB_SAFETY_RADIUS  1.500000f
 #define SB_K_REP          20.000000f
 
@@ -42,9 +42,9 @@ typedef struct {
 
 static const sb_gimbal_t SB_GIMBALS[SB_NUM_GIMBALS] = {
     { .id=0, .pitch_pin=0, .yaw_pin=1, .position_m={ 0.075000f, 0.000000f, 0.030000f }, .nominal_direction={ 0.866025f, 0.000000f, -0.500000f } },
-    { .id=1, .pitch_pin=2, .yaw_pin=3, .position_m={ -0.037500f, 0.064952f, 0.030000f }, .nominal_direction={ -0.433013f, 0.750000f, -0.500000f } },
-    { .id=2, .pitch_pin=4, .yaw_pin=5, .position_m={ -0.037500f, -0.064952f, -0.030000f }, .nominal_direction={ -0.433013f, -0.750000f, 0.500000f } },
-    { .id=3, .pitch_pin=6, .yaw_pin=7, .position_m={ 0.075000f, 0.000000f, -0.030000f }, .nominal_direction={ 0.866025f, 0.000000f, 0.500000f } },
+    { .id=1, .pitch_pin=2, .yaw_pin=3, .position_m={ -0.075000f, 0.000000f, 0.030000f }, .nominal_direction={ -0.866025f, 0.000000f, -0.500000f } },
+    { .id=2, .pitch_pin=4, .yaw_pin=5, .position_m={ 0.000000f, 0.075000f, -0.030000f }, .nominal_direction={ 0.000000f, 0.866025f, 0.500000f } },
+    { .id=3, .pitch_pin=6, .yaw_pin=7, .position_m={ -0.000000f, -0.075000f, -0.030000f }, .nominal_direction={ -0.000000f, -0.866025f, 0.500000f } },
 };
 
 #endif  // SPACEBUDDY_GIMBAL_CONFIG_H

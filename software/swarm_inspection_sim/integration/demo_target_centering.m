@@ -6,7 +6,7 @@ function result = demo_target_centering(varargin)
 %
 %   Single-drone rendezvous scenario matching the Python
 %   run_single_drone(...) in demo_target_centering.py:
-%     - 25 kg drone, inertia diag([2, 2, 1.5])
+%     - 9.96 kg drone, inertia diag([0.083, 0.079, 0.118])
 %     - Starts at (8, 5, 3) with a 90 deg roll about body X
 %     - Tracks a standoff point 3 m from the target along the LOS
 %     - Controller: position PD + quaternion PD + saturation
@@ -18,15 +18,15 @@ function result = demo_target_centering(varargin)
 %   Name-Value options (all optional):
 %       'duration_s' (default 30.0)
 %       'dt'         (default 0.02)
-%       'mass_kg'    (default 25.0)
-%       'inertia'    (default diag([2 2 1.5]))
+%       'mass_kg'    (default 9.96)
+%       'inertia'    (default diag([0.083 0.079 0.118]))
 %       'initial_pos' (default [8; 5; 3])
 %       'target_pos' (default [0; 0; 0])
 %       'standoff_radius' (default 3.0)
-%       'pos_kp' (default 1.5)
-%       'att_kp' (default 6.0)
-%       'force_max_N' (default 8.0)
-%       'torque_max_Nm' (default 1.0)
+%       'pos_kp' (default 0.6)
+%       'att_kp' (default 0.6)
+%       'force_max_N' (default 1.3)
+%       'torque_max_Nm' (default 0.09)
 %       'plot' (default true)
 %
 %   Output: struct with fields
@@ -42,15 +42,15 @@ function result = demo_target_centering(varargin)
     p = inputParser;
     addParameter(p, 'duration_s', 30.0);
     addParameter(p, 'dt', 0.02);
-    addParameter(p, 'mass_kg', 25.0);
-    addParameter(p, 'inertia', diag([2.0, 2.0, 1.5]));
+    addParameter(p, 'mass_kg', 9.96);
+    addParameter(p, 'inertia', diag([0.083, 0.079, 0.118]));
     addParameter(p, 'initial_pos', [8; 5; 3]);
     addParameter(p, 'target_pos', [0; 0; 0]);
     addParameter(p, 'standoff_radius', 3.0);
-    addParameter(p, 'pos_kp', 1.5);
-    addParameter(p, 'att_kp', 6.0);
-    addParameter(p, 'force_max_N', 8.0);
-    addParameter(p, 'torque_max_Nm', 1.0);
+    addParameter(p, 'pos_kp', 0.6);
+    addParameter(p, 'att_kp', 0.6);
+    addParameter(p, 'force_max_N', 1.3);
+    addParameter(p, 'torque_max_Nm', 0.09);
     addParameter(p, 'plot', true);
     parse(p, varargin{:});
     opt = p.Results;

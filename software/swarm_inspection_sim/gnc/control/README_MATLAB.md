@@ -25,7 +25,7 @@ result = demo_target_centering();
 ```
 
 This runs a 30 s single-drone rendezvous:
-- 25 kg drone starts at `(8, 5, 3)` with a 90° roll about body X
+- 9.96 kg drone starts at `(8, 5, 3)` with a 90° roll about body X
 - Target at origin, 3 m standoff sphere
 - PD position + quaternion attitude controllers with saturation
 - Live matplotlib-style plots (3D trajectory + error convergence)
@@ -34,7 +34,7 @@ This runs a 30 s single-drone rendezvous:
 Expected output (should match the Python sim to within ~0.1 mm):
 
 ```
-[demo_target_centering] Final position error: 0.0023 m
+[demo_target_centering] Final position error: 0.0091 m
 [demo_target_centering] Final attitude error: 0.0001 deg
 ```
 
@@ -44,10 +44,10 @@ All gains are exposed as Name-Value arguments:
 
 ```matlab
 % Make it snappy
-result = demo_target_centering('pos_kp', 3.0, 'att_kp', 12.0);
+result = demo_target_centering('pos_kp', 1.2, 'att_kp', 1.2);
 
 % Loosen saturation and watch the drone overshoot
-result = demo_target_centering('force_max_N', 50, 'torque_max_Nm', 5);
+result = demo_target_centering('force_max_N', 8, 'torque_max_Nm', 0.5);
 
 % Different initial conditions
 result = demo_target_centering('initial_pos', [15; -8; 4]);

@@ -33,7 +33,7 @@ class TestUnifiedConfig:
         assert "hardware_model" in cfg.raw
 
     def test_drone_section(self, cfg: UnifiedConfig):
-        assert cfg.drone["mass_kg"] == 25.0
+        assert cfg.drone["mass_kg"] == pytest.approx(9.96)
         assert cfg.drone["bus_radius_m"] == 0.15
 
     def test_control_section_has_gains(self, cfg: UnifiedConfig):

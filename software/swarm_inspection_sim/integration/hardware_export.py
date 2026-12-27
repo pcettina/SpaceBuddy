@@ -50,6 +50,7 @@ from swarm_inspection_sim.sim.propulsion.chemical_thruster_model import (
 from swarm_inspection_sim.sim.propulsion.nozzle_geometry import NozzleContourGenerator
 from swarm_inspection_sim.sim.propulsion.thruster_layout import (
     GimbaledThrusterLayout,
+    HybridThrusterLayout,
     ThrusterLayout,
 )
 
@@ -101,13 +102,20 @@ class UnifiedConfig:
         return self.raw.get("hardware_model", {})
 
     # Concrete factories for the sim-side objects.
-    def build_thruster_layout(self) -> ThrusterLayout:
+    def build_thruster_layout(self) -> ThrusterLayout | HybridThrusterLayout:
+        """Every thruster on the vehicle.
+
+        A ``fixed_positions`` list in the YAML gives the hybrid layout of the
+        CAD model. Without it, the original dual ring is built.
+        """
         cfg = {
             "bus_radius_m": self.drone["bus_radius_m"],
             "bus_height_m": self.drone["bus_height_m"],
             "max_thrust_N": self.drone["thruster_max_force_N"],
             **self.thruster_layout,
         }
+        if "fixed_positions" in cfg:
+            return HybridThrusterLayout(cfg, self.build_gimbaled_layout())
         return ThrusterLayout(cfg)
 
     def build_gimbaled_layout(self) -> GimbaledThrusterLayout:
@@ -150,7 +158,9 @@ def load_unified_config(path: str | Path) -> UnifiedConfig:
 def export_thruster_placement_csv(
     cfg: UnifiedConfig, out_path: Path
 ) -> Path:
-    """Write a CSV with position, direction, and label for every fixed thruster.
+    """Write a CSV with position, direction, and label for every thruster.
+
+    Directions point along the exhaust. Gimbaled thrusters are at gimbal zero.
 
     Consumed by Fusion 360 placement scripts to drop nozzles at the right
     locations. Units: millimetres for positions, unit vector for directions.
@@ -176,7 +186,7 @@ def export_thruster_placement_csv(
                 f"{d[0]:.6f}", f"{d[1]:.6f}", f"{d[2]:.6f}",
                 f"{layout.max_thrust_N:.4f}",
             ])
-    logger.info("Wrote %s (12 thruster rows)", out_path)
+    logger.info("Wrote %s (%d thruster rows)", out_path, layout.n_thrusters)
     return out_path
 
 

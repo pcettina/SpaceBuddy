@@ -36,7 +36,8 @@ from swarm_inspection_sim.integration.demo_target_centering import (
     run_single_drone,
     run_swarm_ring,
 )
-from swarm_inspection_sim.sim.propulsion.thruster_layout import ThrusterLayout
+from swarm_inspection_sim.integration.hardware_export import load_unified_config
+from swarm_inspection_sim.integration.vehicle import DEFAULT_CONFIG
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +99,7 @@ def main() -> None:
             initial_pos=np.array([12.0, 0.0, 5.0]),
         )
     elif args.scenario == "allocated":
-        layout = ThrusterLayout().compute()
+        layout = load_unified_config(DEFAULT_CONFIG).build_thruster_layout().compute()
         allocator = ThrustAllocator(B=layout.B, u_max=layout.max_thrust_N)
         result = run_swarm_ring(
             n_drones=args.n_drones,

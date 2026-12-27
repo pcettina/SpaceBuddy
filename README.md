@@ -168,7 +168,7 @@ Outputs 7 figure sets to `figures/` covering rigid body dynamics, propellant dep
 
 Tunable parameters live in YAML files — no magic numbers in source:
 
-- **`config/drone_config.yaml`** — mass (25 kg), inertia, 12 thrusters, ion propulsion (BIT-3 class, Isp 2150 s), LiDAR specs
+- **`config/drone_config.yaml`** — mass (9.96 kg) and inertia from the CAD model, 8 fixed + 4 gimbaled cold-gas thrusters (nitrogen, 10 bar feed, Isp 73 s), LiDAR specs
 - **`config/mission_params.yaml`** — mission duration, swarm size, formation gains, docking corridor, EKF tuning, Monte Carlo dispersions
 
 ---

@@ -191,8 +191,8 @@ class TestClosedLoopMovingTarget:
             target_acc   = omega^2 * R = 0.04 m/s^2
             scale factor = 1 + 3/4 = 1.75
             uncompensated centripetal accel = 0.43 * 0.04 = 0.017 m/s^2
-            uncompensated force = 25 kg * 0.017 = 0.43 N
-            DC PD position error = 0.43 / 1.5 = 0.28 m
+            uncompensated force = 9.96 kg * 0.017 = 0.17 N
+            DC PD position error = 0.17 / 0.6 = 0.28 m
             second-order frequency response at omega/omega_n = 0.1/0.245 = 0.41,
               zeta = 0.9: |H| ~ 0.85, attenuates the disturbance to ~15%
               of DC, giving steady-state oscillation amplitude ~0.04 to 0.07 m
@@ -201,6 +201,10 @@ class TestClosedLoopMovingTarget:
         the inherent geometric mismatch. To get below ~0.05 m we would need
         to scale target_vel and target_acc by the standoff scale factor, which
         is geometry-dependent.
+
+        The run is judged after 30 s because the drone can only accelerate at
+        1.3 N / 9.96 kg = 0.13 m/s^2, so the initial catch-up takes longer
+        than the 60 s orbit's first third.
         """
         moving = orbiting_target(np.zeros(3), radius=4.0, omega_rad_s=0.1)
         result = run_single_drone(
@@ -210,7 +214,7 @@ class TestClosedLoopMovingTarget:
             initial_pos=np.array([10.0, 0.0, 4.0]),
         )
         t = result["t"]
-        settled = result["pos_err"][t > 20.0]
+        settled = result["pos_err"][t > 30.0]
         max_settled = float(np.max(settled))
         assert max_settled < 0.10, (
             f"Moving-target tracking error {max_settled:.4f} m > 0.10 m. "
