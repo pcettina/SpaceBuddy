@@ -118,6 +118,11 @@ gimbal_thrusters:
   bellows_mass_per_unit_kg: 0.06    # Mass of each flex feed line assembly
   gimbal_power_slew_W: 2.0          # Power per axis while slewing
   gimbal_power_hold_W: 0.0          # Power per axis while holding (piezo: 0)
+  # Heat path. Mount values are assumptions until there is a thermal design.
+  thermal_mass_J_per_K: 380.0       # 0.42 kg mechanism x ~900 J/(kg K)
+  radiative_cooling_W_per_K: 0.05   # Slope of the radiated heat at 20 C
+  mount_conductance_W_per_K: 0.1    # To the host structure; 0 = isolated
+  mount_temp_C: 20.0
   allocator_fast_hz: 100            # Thrust magnitude update rate
   allocator_slow_hz: 5              # Gimbal angle optimization rate
 
@@ -132,6 +137,45 @@ gimbal_thrusters:
   # Nominal cant angles (at gimbal zero) — same convention as fixed layout
   nominal_cant_elevation_deg: 30.0
   nominal_cant_tangential_deg: 0.0  # No tangential cant needed; gimbal provides yaw authority
+
+# Rotate-and-tilt gimbal after NASA MFS-TOPS-74 (US 10,351,265).
+# "NASA" marks published values; every other value is an assumption to replace
+# with CAD or bench data. See sim/propulsion/rotate_tilt_gimbal.py
+rotate_tilt_gimbal:
+  tilt_range_deg: 12.0              # NASA, +/-
+  encoder_resolution_deg: 0.02      # NASA pointing accuracy, applied per motor
+  rated_temp_min_C: 0.0             # NASA
+  rated_temp_max_C: 50.0            # NASA
+  rotation_travel_deg: null         # +/- limit for cable wrap; null = endless
+  linkage_rocker_m: 0.025           # Hinge to link attachment
+  linkage_crank_m: 0.0065           # Tilt motor eccentricity
+  linkage_offset_m: 0.030           # Hinge line to tilt motor axis height
+  rotation_speed_deg_s: 10.0
+  crank_speed_deg_s: 40.0           # ~10 deg/s of tilt at centre
+  motor_accel_deg_s2: 400.0
+  motor_torque_Nm: 0.05
+  motor_friction_Nm: 0.005
+  motor_inertia_kg_m2: 2.0e-6
+  rotation_inertia_kg_m2: 1.1e-3
+  tilt_inertia_kg_m2: 2.1e-3        # 0.5 kg, 0.1 m cube, 0.05 m off the hinge
+  control_rate_hz: 100.0
+  position_gain_per_s: 10.0
+  hold_deadband_deg: 0.012
+  encoder_noise_deg: 0.0            # 1-sigma
+  tilt_backlash_deg: 0.01           # Total play at the tilt plate
+  hinge_mode_hz: 40.0
+  hinge_damping_ratio: 0.01
+  motor_power_W: 2.0                # Each motor at full speed
+  temp_zero_torque_cold_C: -20.0
+  temp_zero_torque_hot_C: 70.0
+  temp_nominal_C: 20.0
+  thermal_mass_J_per_K: 380.0
+  radiative_cooling_W_per_K: 0.05
+  mount_conductance_W_per_K: 0.1
+  mount_temp_C: 20.0
+  sunlit_flux_W: 1.5
+  orbit_period_s: 5400.0
+  eclipse_fraction: 0.35
 
 nozzle_geometry:
   bell_fraction: 0.80

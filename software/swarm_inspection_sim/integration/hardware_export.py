@@ -85,6 +85,10 @@ class UnifiedConfig:
         return self.raw.get("gimbal_thrusters", {})
 
     @property
+    def rotate_tilt_gimbal(self) -> dict:
+        return self.raw.get("rotate_tilt_gimbal", {})
+
+    @property
     def nozzle_geometry(self) -> dict:
         return self.raw.get("nozzle_geometry", {})
 
