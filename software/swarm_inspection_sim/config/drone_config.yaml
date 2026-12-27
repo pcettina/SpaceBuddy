@@ -296,3 +296,9 @@ sensor_suite:
     total_mass_g: 835               # sum of all sensors + data link
     total_power_W: 27.0             # sum of all sensor power draws
     total_data_rate_mbps: 35.0      # aggregate data rate per drone
+
+# ---------------------------------------------------------------------------
+# Mission-level simulations (integration/use_cases)
+# ---------------------------------------------------------------------------
+use_cases:
+  battery_Wh: 98.0

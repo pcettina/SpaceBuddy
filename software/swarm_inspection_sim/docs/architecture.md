@@ -111,3 +111,30 @@ Tests are organized by subsystem:
 
 Both share the heat model in `sim/propulsion/gimbal_thermal.py`. In the
 `rotate_tilt_gimbal` config block, only the values marked NASA are published.
+
+## Use-Case Simulations
+
+`integration/use_cases/` flies one drone through a whole job: a satellite
+self-check, a station module survey, a docking watch, a pass around a tumbling
+satellite, a leak hunt and a heat shield pass.
+
+```bash
+cd software
+python -m swarm_inspection_sim.integration.use_cases
+```
+
+| Module | Role |
+|--------|------|
+| `guidance.py` | Paths that use relative orbital motion (Clohessy-Wiltshire) |
+| `flight.py` | Six-axis flight with pulsed thrusters, optional wheels, gas, battery, navigation error |
+| `targets.py` | Surface patches, lighting, and the detail the camera sees each patch at |
+| `leak_search.py` | Bayesian search with a pressure sensor |
+| `missions.py` | The jobs, plus drift after thrust loss and a stuck-valve test |
+
+Frame: x away from Earth, y along the orbit, z along the orbit normal. The
+camera faces the drone's +X.
+
+Assumed, not measured: 5 ms shortest pulse, thrusters 5% off in strength and
+3 mm off line, position known to 1-5 cm, velocity to 1-3 mm/s, lamps that reach
+5 m, and the leak sensor's noise. Left out: valve lag, tank cooling, exhaust
+hitting the target, flexible parts and obstacle avoidance.

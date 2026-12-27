@@ -160,6 +160,7 @@ Outputs 7 figure sets to `figures/` covering rigid body dynamics, propellant dep
 | Module | Language | Description |
 |--------|----------|-------------|
 | `integration/simulation_runner.py` | Python | Top-level orchestrator wiring all subsystems |
+| `integration/use_cases/` | Python | Whole inspection jobs with orbital motion, gas, battery and camera coverage |
 | `integration/validation/monte_carlo.m` | MATLAB | Monte Carlo validation with dispersed initial conditions |
 
 ---
