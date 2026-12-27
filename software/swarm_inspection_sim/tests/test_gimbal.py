@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from swarm_inspection_sim.sim.propulsion.gimbal_model import GimbalModel, GimbalState
+from swarm_inspection_sim.sim.propulsion.gimbal_thermal import ThermalNode
 from swarm_inspection_sim.sim.propulsion.thruster_layout import GimbaledThrusterLayout
 
 
@@ -267,3 +268,81 @@ class TestGimbalIntegration:
             # Directions should always be unit vectors
             norms = np.linalg.norm(result.current_directions, axis=1)
             np.testing.assert_allclose(norms, 1.0, atol=1e-10)
+
+
+# ======================================================================
+# Regressions: timestep dependence and freezing
+# ======================================================================
+
+class TestGimbalTimestepIndependence:
+    """The answer must not depend on how finely time is divided."""
+
+    @staticmethod
+    def _run(dt, duration, command=5.0, **config):
+        gm = GimbalModel(config or None, n_gimbals=1)
+        gm.set_commands(np.array([[command, 0.0]]))
+        for _ in range(round(duration / dt)):
+            gm.step(dt)
+        return gm
+
+    @pytest.mark.parametrize("dt", [0.05, 0.01, 0.005, 0.002, 0.001, 0.0001])
+    def test_settles_within_deadband_plus_half_step(self, dt):
+        gm = self._run(dt, 3.0)
+        # 0.04 deg friction deadband + half of a 0.02 deg piezo step
+        assert abs(gm.angles_deg[0, 0] - 5.0) <= 0.05 + 1e-9
+
+    @pytest.mark.parametrize("duration", [0.2, 0.45, 0.6, 1.0])
+    def test_same_path_for_any_timestep(self, duration):
+        fine = self._run(0.001, duration).angles_deg[0, 0]
+        for dt in (0.05, 0.01, 0.005):
+            # At most one step apart, from rounding at a grid edge
+            assert abs(self._run(dt, duration).angles_deg[0, 0] - fine) <= 0.02 + 1e-9
+
+    def test_matches_hand_solution(self):
+        # 10 deg/s until 1 deg remains (0.4 s), then exp(-t / 0.1 s)
+        gm = self._run(0.001, 0.5)
+        expected = 5.0 - np.exp(-1.0)
+        assert gm.angles_deg[0, 0] == pytest.approx(expected, abs=0.011)
+
+    def test_output_sits_on_the_piezo_grid(self):
+        gm = self._run(0.001, 0.3337)
+        steps = gm.angles_deg[0, 0] / 0.02
+        assert steps == pytest.approx(round(steps), abs=1e-6)
+
+
+class TestGimbalThermal:
+    """The mechanism must survive orbits, not freeze in seconds."""
+
+    def test_still_moves_after_three_orbits(self):
+        gm = GimbalModel(n_gimbals=1)
+        for _ in range(3 * 540):
+            gm.step(10.0)
+            assert gm.get_state().slew_derate_factor[0] == 1.0
+        gm.set_commands(np.array([[10.0, 0.0]]))
+        for _ in range(300):
+            gm.step(0.01)
+        assert gm.angles_deg[0, 0] == pytest.approx(10.0, abs=0.05 + 1e-9)
+
+    def test_radiated_heat_is_a_quarter_of_slope_times_temperature(self):
+        # Q = a T^4 and k = 4 a T^3, so Q = k T / 4 = 0.05 * 293.15 / 4
+        node = ThermalNode({"radiative_cooling_W_per_K": 0.05})
+        assert node.radiated_W(20.0) == pytest.approx(3.664, abs=0.001)
+        slope = node.radiated_W(20.5) - node.radiated_W(19.5)
+        assert slope == pytest.approx(0.05, rel=1e-4)
+
+    def test_equilibrium_balances_heat_flows(self):
+        cfg = {"eclipse_fraction": 0.0, "sunlit_flux_W": 1.5}
+        node = ThermalNode(cfg)
+        for _ in range(2000):
+            node.step(0.0, 100.0)
+        T = node.temps_C[0]
+        assert 1.5 == pytest.approx(node.radiated_W(T) + 0.1 * (T - 20.0), abs=1e-6)
+
+    def test_isolated_mechanism_still_reports_cold(self):
+        """With no mount path it does get too cold, and must say so."""
+        gm = GimbalModel({"mount_conductance_W_per_K": 0.0}, n_gimbals=1)
+        for _ in range(3 * 540):
+            gm.step(10.0)
+        state = gm.get_state()
+        assert state.temperatures_C[0] < -20.0
+        assert state.slew_derate_factor[0] < 1.0

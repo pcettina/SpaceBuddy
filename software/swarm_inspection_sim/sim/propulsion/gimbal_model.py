@@ -28,6 +28,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .gimbal_thermal import THERMAL_DEFAULTS, ThermalNode, derate_factor
+
 log = logging.getLogger(__name__)
 
 _DEFAULTS = {
@@ -40,17 +42,12 @@ _DEFAULTS = {
     "friction_deadband_deg": 0.04,
     # Thermal model
     "thermal_enabled": True,
-    "temp_nominal_C": 20.0,          # nominal operating temperature
+    **THERMAL_DEFAULTS,
     "temp_min_operating_C": -40.0,   # piezo lower limit
     "temp_max_operating_C": 80.0,    # piezo upper limit
     "temp_derate_start_cold_C": -20.0,   # slew rate starts dropping
     "temp_derate_start_hot_C": 60.0,     # slew rate starts dropping
-    "thermal_mass_J_per_K": 5.0,    # gimbal mechanism thermal mass
     "power_dissipation_slew_W": 2.0,     # heat generated while slewing (per axis)
-    "radiative_cooling_W_per_K": 0.05,   # Stefan-Boltzmann linearised at ~300K
-    "orbit_period_s": 5400.0,       # ~90 min LEO orbit
-    "eclipse_fraction": 0.35,       # fraction of orbit in shadow
-    "sunlit_flux_W": 1.5,           # absorbed solar flux on mechanism
 }
 
 
@@ -72,13 +69,15 @@ class GimbalModel:
     """Enhanced Cardan gimbal dynamics with piezo micro-stepping and thermal model.
 
     Each gimbal axis is modeled as:
-        error = cmd - angle
-        if |error| < friction_deadband: rate = 0  (static friction hold)
-        else: desired_rate = error / tau
-              rate = clip(desired_rate, -omega_max * derate, +omega_max * derate)
-              delta = rate * dt
-              delta = quantize(delta, step_resolution)   (piezo stepping)
-        angle = clip(angle + delta, -range, +range)
+        error = cmd - drive
+        if |error| <= friction_deadband: rate = 0  (static friction hold)
+        else: rate = clip(error / tau, -omega_max * derate, +omega_max * derate)
+              drive += rate * dt, solved exactly, stopping at the deadband edge
+        angle = drive rounded to the nearest piezo step
+
+    ``drive`` is continuous and ``angle`` is what the mechanism reaches.  Only
+    the output is rounded: rounding each increment instead throws the remainder
+    away every step, which makes the result depend on the timestep.
 
     Cardan coupling:
         The cross-gimbal geometry means the effective yaw range shrinks as
@@ -89,7 +88,7 @@ class GimbalModel:
     Thermal:
         Each gimbal mechanism has a lumped thermal node that heats from
         actuator power dissipation and orbital solar flux, and cools via
-        radiation.  Slew rate derates linearly outside the nominal temp band.
+        radiation and conduction to its mount (see gimbal_thermal.py).  Slew rate derates linearly outside the nominal temp band.
 
     Heritage reference:
         NASA Rotary Tilting Gimbal (MFS-TOPS-74), US Patent 10,351,265.
@@ -130,31 +129,21 @@ class GimbalModel:
 
         # Thermal parameters
         self._thermal_on: bool = bool(cfg["thermal_enabled"])
-        self._T_nom: float = float(cfg["temp_nominal_C"])
         self._T_cold_derate: float = float(cfg["temp_derate_start_cold_C"])
         self._T_hot_derate: float = float(cfg["temp_derate_start_hot_C"])
         self._T_min: float = float(cfg["temp_min_operating_C"])
         self._T_max: float = float(cfg["temp_max_operating_C"])
-        self._C_th: float = float(cfg["thermal_mass_J_per_K"])
         self._P_slew: float = float(cfg["power_dissipation_slew_W"])
-        self._k_rad: float = float(cfg["radiative_cooling_W_per_K"])
-        self._T_orbit: float = float(cfg["orbit_period_s"])
-        self._eclipse_frac: float = float(cfg["eclipse_fraction"])
-        self._Q_sun: float = float(cfg["sunlit_flux_W"])
+        self._thermal = ThermalNode(cfg, n_gimbals)
 
         # State: (n_gimbals, 2) arrays — columns are [pitch, yaw]
-        self._angles: np.ndarray = np.zeros((n_gimbals, 2))
+        self._drive: np.ndarray = np.zeros((n_gimbals, 2))   # continuous
+        self._angles: np.ndarray = np.zeros((n_gimbals, 2))  # on the step grid
         self._rates: np.ndarray = np.zeros((n_gimbals, 2))
         self._commands: np.ndarray = np.zeros((n_gimbals, 2))
 
-        # Thermal state: (n_gimbals,) temperatures in Celsius
-        self._temps: np.ndarray = np.full(n_gimbals, self._T_nom)
-
         # Friction hold tracking
         self._friction_held: np.ndarray = np.zeros((n_gimbals, 2), dtype=bool)
-
-        # Cumulative mission time (for orbital thermal cycling)
-        self._mission_t: float = 0.0
 
         log.info(
             "GimbalModel: %d units, range=+/-%.1f deg, omega_max=%.1f deg/s, "
@@ -190,7 +179,7 @@ class GimbalModel:
     @property
     def temperatures_C(self) -> np.ndarray:
         """Per-gimbal temperature in Celsius, shape (N,)."""
-        return self._temps.copy()
+        return self._thermal.temps_C.copy()
 
     # ------------------------------------------------------------------
     # Commands
@@ -237,89 +226,66 @@ class GimbalModel:
         derate = self._compute_thermal_derate()
 
         # --- Per-axis dynamics ---
-        error = self._commands - self._angles
-        self._friction_held[:] = False
-
         for i in range(self.n):
             for ax in range(2):
-                err = error[i, ax]
+                start = self._drive[i, ax]
+                error = self._commands[i, ax] - start
+                remaining = self._advance_error(
+                    abs(error), self.omega_max * derate[i], dt
+                )
+                self._drive[i, ax] = self._commands[i, ax] - np.copysign(
+                    remaining, error
+                )
+                self._rates[i, ax] = (
+                    (self._drive[i, ax] - start) / dt if dt > 0 else 0.0
+                )
+                self._friction_held[i, ax] = remaining <= self._deadband
 
-                # Static friction deadband
-                if abs(err) < self._deadband:
-                    self._rates[i, ax] = 0.0
-                    self._friction_held[i, ax] = True
-                    continue
-
-                # First-order lag with rate limiting and thermal derate
-                desired_rate = err / self.tau
-                omega_lim = self.omega_max * derate[i]
-                rate = np.clip(desired_rate, -omega_lim, omega_lim)
-
-                # Piezo micro-step quantization
-                raw_delta = rate * dt
-                if self._step_res > 0 and abs(raw_delta) > 1e-12:
-                    n_steps = round(raw_delta / self._step_res)
-                    quantized_delta = n_steps * self._step_res
-                else:
-                    quantized_delta = raw_delta
-
-                # Apply
-                self._angles[i, ax] += quantized_delta
-                self._rates[i, ax] = quantized_delta / dt if dt > 0 else 0.0
+        # Piezo micro-steps: the mechanism sits on the step grid
+        if self._step_res > 0:
+            self._angles = np.round(self._drive / self._step_res) * self._step_res
+        else:
+            self._angles = self._drive.copy()
 
         # Angle clamping (hard stops)
         self._angles = np.clip(self._angles, -self.range_rad, self.range_rad)
 
         # --- Thermal state update ---
         if self._thermal_on:
-            self._step_thermal(dt)
+            # Actuator dissipation proportional to slew effort
+            effort = np.linalg.norm(self._rates, axis=1) / max(self.omega_max, 1e-12)
+            self._thermal.step(self._P_slew * np.minimum(effort, 1.0), dt)
 
-        self._mission_t += dt
+    def _advance_error(self, error: float, omega_lim: float, dt: float) -> float:
+        """Error left after dt, for a rate-limited first-order lag.
+
+        Closed form, so the answer does not depend on how dt is divided: a
+        constant-rate phase until error = omega_lim * tau, then exponential
+        decay, then hold once the error reaches the friction deadband.
+        """
+        if error <= self._deadband or omega_lim <= 0.0:
+            return error
+        knee = omega_lim * self.tau
+        if error > knee:
+            t_slew = (error - knee) / omega_lim
+            if dt <= t_slew:
+                return max(error - omega_lim * dt, self._deadband)
+            error = knee
+            dt -= t_slew
+        return max(error * np.exp(-dt / self.tau), min(self._deadband, error))
 
     def reset(self) -> None:
         """Reset all gimbals to zero (home position)."""
+        self._drive[:] = 0.0
         self._angles[:] = 0.0
         self._rates[:] = 0.0
         self._commands[:] = 0.0
-        self._temps[:] = self._T_nom
+        self._thermal.reset()
         self._friction_held[:] = False
-        self._mission_t = 0.0
 
     # ------------------------------------------------------------------
     # Thermal model
     # ------------------------------------------------------------------
-
-    def _step_thermal(self, dt: float) -> None:
-        """Lumped thermal node integration for each gimbal mechanism.
-
-        dT/dt = (Q_actuator + Q_solar(t) - Q_radiation) / C_thermal
-
-        Q_actuator = P_slew * (rate / omega_max)   (proportional to effort)
-        Q_solar    = Q_sun during sunlit phase, 0 during eclipse
-        Q_radiation = k_rad * (T - T_space),  T_space ~ -270 C (linearised)
-        """
-        T_space = -270.0  # deep space effective radiative sink
-
-        # Solar flux — orbital cycling
-        orbit_phase = (self._mission_t % self._T_orbit) / self._T_orbit
-        in_sunlight = orbit_phase > self._eclipse_frac
-        Q_solar = self._Q_sun if in_sunlight else 0.0
-
-        for i in range(self.n):
-            # Actuator dissipation proportional to slew effort
-            effort = np.linalg.norm(self._rates[i]) / max(self.omega_max, 1e-12)
-            effort = min(effort, 1.0)
-            Q_actuator = self._P_slew * effort
-
-            # Radiative cooling
-            Q_rad = self._k_rad * (self._temps[i] - T_space)
-
-            # Energy balance
-            dT = (Q_actuator + Q_solar - Q_rad) / self._C_th * dt
-            self._temps[i] += dT
-
-            # Hard limits (mechanism shuts down outside operating range)
-            self._temps[i] = np.clip(self._temps[i], self._T_min - 10, self._T_max + 10)
 
     def _compute_thermal_derate(self) -> np.ndarray:
         """Compute slew rate derate factor [0..1] per gimbal from temperature.
@@ -330,24 +296,12 @@ class GimbalModel:
         if not self._thermal_on:
             return np.ones(self.n)
 
-        derate = np.ones(self.n)
-        for i in range(self.n):
-            T = self._temps[i]
-            if T < self._T_cold_derate:
-                # Linear derate: 1.0 at T_cold_derate, 0.0 at T_min
-                span = self._T_cold_derate - self._T_min
-                if span > 0:
-                    derate[i] = max(0.0, (T - self._T_min) / span)
-                else:
-                    derate[i] = 0.0
-            elif T > self._T_hot_derate:
-                # Linear derate: 1.0 at T_hot_derate, 0.0 at T_max
-                span = self._T_max - self._T_hot_derate
-                if span > 0:
-                    derate[i] = max(0.0, (self._T_max - T) / span)
-                else:
-                    derate[i] = 0.0
-        return derate
+        return np.array([
+            derate_factor(
+                T, self._T_min, self._T_cold_derate, self._T_hot_derate, self._T_max
+            )
+            for T in self._thermal.temps_C
+        ])
 
     # ------------------------------------------------------------------
     # Cardan coupling metrics
@@ -383,7 +337,7 @@ class GimbalModel:
             rates_deg_s=np.degrees(self._rates.copy()),
             commands_deg=np.degrees(self._commands.copy()),
             at_limit=np.abs(self._angles) >= (self.range_rad - 1e-6),
-            temperatures_C=self._temps.copy(),
+            temperatures_C=self._thermal.temps_C.copy(),
             slew_derate_factor=self._compute_thermal_derate(),
             cardan_coupling=self.cardan_lock_proximity(),
             friction_held=self._friction_held.copy(),
