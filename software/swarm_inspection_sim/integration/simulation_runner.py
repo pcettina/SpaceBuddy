@@ -29,10 +29,10 @@ from swarm_inspection_sim.integration.demo_target_centering import (
     target_derivatives,
 )
 from swarm_inspection_sim.integration.demo_trajectory import DemoConfig, DemoScenario
+from swarm_inspection_sim.integration.hardware_export import UnifiedConfig
 from swarm_inspection_sim.integration.sim_logging.state_logger import StateLogger
 from swarm_inspection_sim.sim.physics.rigid_body_dynamics import RigidBody6DOF
 from swarm_inspection_sim.sim.propulsion.propellant_budget import PropellantBudget
-from swarm_inspection_sim.sim.propulsion.thruster_layout import ThrusterLayout
 from swarm_inspection_sim.sim.sensors.lidar_noise_model import LidarNoiseModel
 from swarm_inspection_sim.swarm.fault.fault_monitor import FaultMonitor
 from swarm_inspection_sim.swarm.formation.formation_controller import (
@@ -80,11 +80,16 @@ class SwarmSimulation:
             for _ in range(self.n)
         ]
 
-        self.propellant = PropellantBudget(
-            n_thrusters=drone_cfg["num_thrusters"],
-            xe_mass_kg=prop_cfg["propellant_mass_kg"],
-            isp_s=prop_cfg["isp_nominal_s"],
-        )
+        # One budget per drone. The thrusters share one tank, so each budget is
+        # split evenly and drawn down evenly.
+        self.propellant = [
+            PropellantBudget(
+                n_thrusters=drone_cfg["num_thrusters"],
+                xe_mass_kg=prop_cfg["propellant_mass_kg"],
+                isp_s=prop_cfg["isp_nominal_s"],
+            )
+            for _ in range(self.n)
+        ]
 
         self.noise_model = LidarNoiseModel(
             range_noise_std=self.config["lidar"]["noise"]["sigma_range_m"],
@@ -153,11 +158,7 @@ class SwarmSimulation:
                 body.state[3:7] = q
 
             if enable_thrust_allocation:
-                layout = ThrusterLayout({
-                    "bus_radius_m": float(drone_cfg.get("bus_radius_m", 0.15)),
-                    "bus_height_m": float(drone_cfg.get("bus_height_m", 0.12)),
-                    "max_thrust_N": float(drone_cfg["thruster_max_force_N"]),
-                }).compute()
+                layout = UnifiedConfig(self.config).build_thruster_layout().compute()
                 self.allocator = ThrustAllocator(
                     B=layout.B, u_max=layout.max_thrust_N
                 )
@@ -220,6 +221,10 @@ class SwarmSimulation:
                         forces, torques, drone.state[3:7], self.allocator
                     )
                     thruster_flags.append(bool(np.max(u) > 0.05))
+                    budget = self.propellant[i]
+                    mdot = float(np.sum(u)) / (budget.isp * budget.g0)
+                    for k in range(budget.n):
+                        budget.consume(k, mdot / budget.n, self.dt)
                 else:
                     thruster_flags.append(bool(np.linalg.norm(forces) > 0.1))
             else:

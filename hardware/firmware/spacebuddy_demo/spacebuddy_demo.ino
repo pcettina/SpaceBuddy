@@ -71,10 +71,10 @@ const AttitudePDGains kGains = { SB_ATT_KP, SB_ATT_KD, SB_TORQUE_MAX_NM };
 // Mechanical limit per gimbal axis, in radians
 const float kMaxAngleRad = (float)SB_SERVO_DEG_PER_AXIS * 0.5f * (float)M_PI / 180.0f;
 
-// Torque -> gimbal angle gains. Tuned so that 1 N·m of body torque deflects
-// the gimbal to ~half its mechanical range — adjust to taste.
-const float kPitchGain = kMaxAngleRad / 2.0f;
-const float kYawGain   = kMaxAngleRad / 2.0f;
+// Torque -> gimbal angle gains. Tuned so that the largest torque the controller
+// commands deflects the gimbal to ~half its mechanical range — adjust to taste.
+const float kPitchGain = kMaxAngleRad / (2.0f * SB_TORQUE_MAX_NM);
+const float kYawGain   = kMaxAngleRad / (2.0f * SB_TORQUE_MAX_NM);
 
 // Forward declarations --------------------------------------------------------
 void apply_servo_us(int servo_idx, float angle_rad);

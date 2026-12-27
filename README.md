@@ -160,6 +160,7 @@ Outputs 7 figure sets to `figures/` covering rigid body dynamics, propellant dep
 | Module | Language | Description |
 |--------|----------|-------------|
 | `integration/simulation_runner.py` | Python | Top-level orchestrator wiring all subsystems |
+| `integration/use_cases/` | Python | Whole inspection jobs with orbital motion, gas, battery and camera coverage |
 | `integration/validation/monte_carlo.m` | MATLAB | Monte Carlo validation with dispersed initial conditions |
 
 ---
@@ -168,7 +169,7 @@ Outputs 7 figure sets to `figures/` covering rigid body dynamics, propellant dep
 
 Tunable parameters live in YAML files — no magic numbers in source:
 
-- **`config/drone_config.yaml`** — mass (25 kg), inertia, 12 thrusters, ion propulsion (BIT-3 class, Isp 2150 s), LiDAR specs
+- **`config/drone_config.yaml`** — mass (9.96 kg) and inertia from the CAD model, 8 fixed + 4 gimbaled cold-gas thrusters (nitrogen, 10 bar feed, Isp 73 s), LiDAR specs
 - **`config/mission_params.yaml`** — mission duration, swarm size, formation gains, docking corridor, EKF tuning, Monte Carlo dispersions
 
 ---

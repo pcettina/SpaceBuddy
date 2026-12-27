@@ -8,12 +8,22 @@ Layout
   Upper ring (z = +h/2):  6 thrusters at 60° spacing (0°, 60°, ... 300°)
   Lower ring (z = -h/2):  6 thrusters at 60° spacing, offset 30° (30°, 90°, ... 330°)
 
+That dual ring is the original layout and the default of ``ThrusterLayout``.
+``HybridThrusterLayout`` is the layout of the current CAD model: eight fixed
+thrusters plus four gimbaled ones on the same two rings.
+
 Each thruster is canted with three components:
   - Radial outward (pushes drone inward from the bus surface)
   - Tangential (alternating CW/CCW for yaw authority)
   - Axial (upper ring points down, lower ring points up — Z translation)
 
 This gives full 6-DOF force + torque authority with redundancy.
+
+Sign convention
+---------------
+``directions`` point along the EXHAUST, away from the bus, because that is
+what the CAD placement needs. The drone is pushed the other way, so the force
+of thruster i on the body is ``-directions[i] * u[i]``.
 
 The effectiveness matrix B (6×12) maps individual thrust scalars to
 body-frame wrench [Fx, Fy, Fz, Tx, Ty, Tz], compatible with the MATLAB
@@ -52,7 +62,7 @@ class ThrusterLayoutResult:
 
     n_thrusters: int
     positions: np.ndarray       # (N, 3) thruster positions in body frame (m)
-    directions: np.ndarray      # (N, 3) unit thrust direction vectors
+    directions: np.ndarray      # (N, 3) unit EXHAUST direction vectors
     B: np.ndarray               # (6, N) effectiveness matrix
     B_rank: int                 # rank of B (must be 6 for full 6-DOF)
     labels: list                # human-readable thruster labels
@@ -284,7 +294,7 @@ class ThrusterLayout:
             "2. For each thruster, create a Construction Point at (X, Y, Z)",
             "3. Create a Construction Axis along the direction vector (Dir X/Y/Z)",
             "4. Place the nozzle component at each point, aligned to the axis",
-            "5. The direction vector points OUTWARD (thrust direction = exhaust flow)",
+            "5. The direction vector points OUTWARD, along the exhaust (the drone is pushed the other way)",
             "",
             f"Effectiveness matrix B ({result.B.shape[0]}×{result.B.shape[1]}) "
             f"exported for GNC integration.",
@@ -338,16 +348,19 @@ class ThrusterLayout:
     def _build_B(positions: np.ndarray, directions: np.ndarray) -> np.ndarray:
         """Build the 6×N effectiveness matrix.
 
-        B[:3, i] = d_i            (force contribution)
-        B[3:, i] = r_i × d_i     (torque contribution)
+        d_i is the exhaust direction, so the push on the body is -d_i:
+
+        B[:3, i] = -d_i           (force contribution)
+        B[3:, i] = r_i × -d_i    (torque contribution)
 
         Compatible with thruster_allocator.m convention.
         """
         N = positions.shape[0]
         B = np.zeros((6, N))
         for i in range(N):
-            B[0:3, i] = directions[i]
-            B[3:6, i] = np.cross(positions[i], directions[i])
+            force = -directions[i]
+            B[0:3, i] = force
+            B[3:6, i] = np.cross(positions[i], force)
         return B
 
 
@@ -367,9 +380,9 @@ _GIMBAL_DEFAULTS = {
     # Tetrahedral positions: (azimuth_deg, z_sign)
     "positions": [
         {"azimuth_deg": 0, "z_sign": 1},
-        {"azimuth_deg": 120, "z_sign": 1},
-        {"azimuth_deg": 240, "z_sign": -1},
-        {"azimuth_deg": 0, "z_sign": -1},
+        {"azimuth_deg": 180, "z_sign": 1},
+        {"azimuth_deg": 90, "z_sign": -1},
+        {"azimuth_deg": 270, "z_sign": -1},
     ],
 }
 
@@ -380,8 +393,8 @@ class GimbaledLayoutResult:
 
     n_thrusters: int
     positions: np.ndarray           # (N, 3) body-frame positions (m)
-    nominal_directions: np.ndarray  # (N, 3) directions at gimbal zero
-    current_directions: np.ndarray  # (N, 3) directions at current gimbal angles
+    nominal_directions: np.ndarray  # (N, 3) exhaust directions at gimbal zero
+    current_directions: np.ndarray  # (N, 3) exhaust directions at current angles
     gimbal_angles_rad: np.ndarray   # (N, 2) current [pitch, yaw] (rad)
     B: np.ndarray                   # (6, N) effectiveness matrix
     B_rank: int
@@ -584,34 +597,132 @@ class GimbaledThrusterLayout:
     def _apply_gimbal(
         nominal_dir: np.ndarray, pitch_rad: float, yaw_rad: float
     ) -> np.ndarray:
-        """Rotate a nominal thrust direction by gimbal pitch and yaw.
+        """Rotate a nominal exhaust direction by gimbal pitch and yaw.
 
-        The gimbal axes are defined in the local frame of the thruster:
-        - Pitch: rotation about the local tangential axis
-        - Yaw: rotation about the local axial (Z) axis
+        The two axes belong to the thruster, not to the bus:
+        - Pitch: about the local tangential axis, z_hat x d
+        - Yaw: about the axis perpendicular to both the exhaust and the pitch
+          axis, d x tangential
 
-        For small angles this is approximately:
-            d_gimbaled ≈ d_nominal + pitch * (axial x d_nominal)
-                                   + yaw * (z_hat x d_nominal)
-
-        For exact computation, we use proper rotation matrices.
+        Both are perpendicular to the nominal exhaust, so a deflection of
+        x degrees moves the exhaust by x degrees at every azimuth.
         """
-        cp, sp = np.cos(pitch_rad), np.sin(pitch_rad)
-        cy, sy = np.cos(yaw_rad), np.sin(yaw_rad)
+        d = np.asarray(nominal_dir, dtype=float)
+        pitch_axis = np.cross([0.0, 0.0, 1.0], d)
+        norm = np.linalg.norm(pitch_axis)
+        if norm < 1e-9:  # exhaust along the bus axis: any tangential will do
+            pitch_axis = np.array([0.0, 1.0, 0.0])
+        else:
+            pitch_axis = pitch_axis / norm
+        yaw_axis = np.cross(d, pitch_axis)
 
-        # Rotation about local Y-like axis (pitch)
-        R_pitch = np.array([
-            [cp, 0, sp],
-            [0, 1, 0],
-            [-sp, 0, cp],
-        ])
-
-        # Rotation about local Z axis (yaw)
-        R_yaw = np.array([
-            [cy, -sy, 0],
-            [sy, cy, 0],
-            [0, 0, 1],
-        ])
-
-        d = R_yaw @ R_pitch @ nominal_dir
+        d = _rotate(d, pitch_axis, pitch_rad)
+        d = _rotate(d, yaw_axis, yaw_rad)
         return d / np.linalg.norm(d)
+
+
+def _rotate(v: np.ndarray, axis: np.ndarray, angle_rad: float) -> np.ndarray:
+    """Rodrigues rotation of v about a unit axis."""
+    c, s = np.cos(angle_rad), np.sin(angle_rad)
+    return v * c + np.cross(axis, v) * s + axis * np.dot(axis, v) * (1.0 - c)
+
+
+# ======================================================================
+# Hybrid layout: fixed + gimbaled (current CAD model)
+# ======================================================================
+
+class HybridThrusterLayout:
+    """Fixed and gimbaled thrusters on one bus.
+
+    Parameters
+    ----------
+    fixed : dict
+        ``bus_radius_m``, ``bus_height_m``, ``max_thrust_N``,
+        ``cant_elevation_deg``, ``cant_tangential_deg`` and
+        ``fixed_positions``: a list of ``{azimuth_deg, z_sign,
+        tangential_sign}``. ``tangential_sign`` is +1 when the exhaust leans
+        counter-clockwise seen from +Z.
+    gimbaled : GimbaledThrusterLayout, optional
+        Leave it out for a fixed-only vehicle, such as after a gimbal failure.
+
+    Thruster order in B: fixed ones first, then the gimbaled ones.
+    """
+
+    def __init__(
+        self, fixed: dict, gimbaled: GimbaledThrusterLayout | None = None
+    ) -> None:
+        self._base = ThrusterLayout({
+            k: v for k, v in fixed.items() if k in _DEFAULTS
+        })
+        self._fixed_spec: list = fixed["fixed_positions"]
+        self.gimbaled = gimbaled
+
+    def compute(
+        self, gimbal_angles_rad: np.ndarray | None = None
+    ) -> ThrusterLayoutResult:
+        """Positions, exhaust directions and B at the given gimbal angles."""
+        base = self._base
+        positions, directions, labels, z_signs = [], [], [], []
+        for i, spec in enumerate(self._fixed_spec):
+            z_sign = float(spec["z_sign"])
+            pos, d = base._thruster_geometry(
+                np.radians(float(spec["azimuth_deg"])),
+                z_sign=z_sign,
+                alpha=np.radians(base.alpha_deg),
+                beta=np.radians(base.beta_deg) * float(spec["tangential_sign"]),
+                axial_sign=-z_sign,
+            )
+            positions.append(pos)
+            directions.append(d)
+            z_signs.append(z_sign)
+            ring = "U" if z_sign > 0 else "L"
+            labels.append(f"F{i}_{ring}{int(spec['azimuth_deg']):03d}deg")
+
+        if self.gimbaled is not None:
+            g = self.gimbaled.compute(gimbal_angles_rad)
+            positions.extend(g.positions)
+            directions.extend(g.current_directions)
+            labels.extend(g.labels)
+            z_signs.extend(np.sign(g.positions[:, 2]))
+
+        positions = np.array(positions)
+        directions = np.array(directions)
+        B = ThrusterLayout._build_B(positions, directions)
+        return ThrusterLayoutResult(
+            n_thrusters=len(labels),
+            positions=positions,
+            directions=directions,
+            B=B,
+            B_rank=int(np.linalg.matrix_rank(B, tol=1e-6)),
+            labels=labels,
+            max_thrust_N=base.max_thrust,
+            upper_indices=[i for i, z in enumerate(z_signs) if z > 0],
+            lower_indices=[i for i, z in enumerate(z_signs) if z < 0],
+            bus_radius_m=base.bus_r,
+            bus_height_m=base.bus_h,
+        )
+
+
+def wrench_authority(B: np.ndarray, u_max: float) -> np.ndarray:
+    """Largest pure force or torque along each body axis.
+
+    Each entry is the most the thrusters can give along one signed axis
+    while every other force and torque component stays zero.
+
+    Returns
+    -------
+    (6, 2) array: rows Fx, Fy, Fz [N], Tx, Ty, Tz [N·m]; columns + and -.
+    """
+    from scipy.optimize import linprog
+
+    out = np.zeros((6, 2))
+    for axis in range(6):
+        others = [k for k in range(6) if k != axis]
+        for col, sign in enumerate((1.0, -1.0)):
+            res = linprog(
+                -sign * B[axis],
+                A_eq=B[others], b_eq=np.zeros(5),
+                bounds=[(0.0, u_max)] * B.shape[1],
+            )
+            out[axis, col] = -res.fun if res.success else 0.0
+    return out

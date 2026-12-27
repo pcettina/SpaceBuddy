@@ -119,6 +119,7 @@ class DemoScenario:
         from swarm_inspection_sim.integration.demo_target_centering import (
             CenteringPolicy,
         )
+        from swarm_inspection_sim.integration.vehicle import load_vehicle
         from swarm_inspection_sim.sim.physics.rigid_body_dynamics import RigidBody6DOF
         from swarm_inspection_sim.swarm.formation.target_orbit import (
             TargetOrbitFormation,
@@ -133,7 +134,7 @@ class DemoScenario:
         bodies: list[RigidBody6DOF] = []
         policies: list[CenteringPolicy] = []
         for _ in range(n):
-            body = RigidBody6DOF(mass=25.0, inertia_tensor=np.diag([2.0, 2.0, 1.5]))
+            body = load_vehicle().new_body()
             body.state[0:3] = target + rng.normal(scale=cfg.spawn_scale_m, size=3)
             q = rng.normal(size=4)
             q = q / np.linalg.norm(q)
