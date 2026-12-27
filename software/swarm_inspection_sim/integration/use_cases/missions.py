@@ -23,19 +23,19 @@ def _summary(*flights) -> dict:
     }
 
 
-def satellite_self_check(drone: Drone, seed: int = 0):
-    """A geostationary satellite releases the drone to look at its own stuck solar wing."""
+def satellite_self_check(drone: Drone, n: float = GEO, seed: int = 0):
+    """A satellite releases the drone to look at its own stuck solar wing."""
     solids = [Box((0, 0, 0), (2.4, 2.4, 4.0)), Box((0, 0, 7.5), (2.4, 0.1, 10.0)),
               Box((0, 0.35, -2.9), (2.4, 0.5, 1.4))]
     target = boxes(solids, ["bus", "good wing", "stuck wing"], patch=0.25)
     hinge = np.array([0, 0.6, -2.4])
     pod, clear, close = (0, 1.7, 0.8), (0, 10.0, 0.8), (0, 4.6, -3.0)
-    path = PathBuilder(GEO, pod).hold(20, (0, 0, 0.8)).line(clear, 0.06, (0, 0, 0.8))
+    path = PathBuilder(n, pod).hold(20, (0, 0, 0.8)).line(clear, 0.06, (0, 0, 0.8))
     path.arc((0, 0, 0.8), (0, 0, 1), 2 * np.pi, 0.06)
     path.line(close, 0.05, hinge).hold(900, hinge).line(clear, 0.05, hinge)
     path.hold(120, (0, 0, 0.8)).line((0, 4.0, 0.8), 0.05, (0, 0, 0.8)).line(pod, 0.03, (0, 0, 0.8))
     coverage = Coverage(target, drone.camera)
-    flight = fly(drone, path.build(), n=GEO, coverage=coverage, beta_deg=-20, sun_start_deg=-60, seed=seed)
+    flight = fly(drone, path.build(), n=n, coverage=coverage, beta_deg=-20, sun_start_deg=-60, seed=seed)
     near = np.linalg.norm(target.points - hinge, axis=1) < 1.2
     near &= target.normals[:, 1] > 0.5  # the side the drone hovers over
     speed = flight.v[-1]
