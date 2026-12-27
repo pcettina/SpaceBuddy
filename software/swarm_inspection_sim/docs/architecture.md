@@ -101,3 +101,13 @@ Tests are organized by subsystem:
 - **Hardware-in-the-loop**: Interface with flight controller dev boards (STM32/FPGA) via UART for real-time thruster allocation validation
 - **ns-3 network sim**: Model S-band/UHF inter-drone and ground links with realistic propagation delays and Doppler effects
 - **Monte Carlo scaling**: Parallelized Monte Carlo (`parfor` → Python `multiprocessing`) with 1000+ runs and automated pass/fail criteria
+
+## Gimbal Models
+
+| Module | Joint | Use |
+|--------|-------|-----|
+| `sim/propulsion/gimbal_model.py` | Pitch and yaw | Thrust vectoring, with `GimbaledThrusterLayout` |
+| `sim/propulsion/rotate_tilt_gimbal.py` | Rotate and tilt (NASA MFS-TOPS-74) | Payload pointing; not connected to the thruster layout |
+
+Both share the heat model in `sim/propulsion/gimbal_thermal.py`. In the
+`rotate_tilt_gimbal` config block, only the values marked NASA are published.
